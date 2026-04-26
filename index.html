@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>CTVS-EC 召喚學生系統</title>
+    <style>
+        body { margin: 0; padding: 0; background-color: #000; display: flex; justify-content: center; align-items: center; height: 100vh; overflow: hidden; font-family: "Microsoft JhengHei", Arial, sans-serif; user-select: none; }
+
+        /* 班級選擇選單 */
+        #class-selector {
+            position: absolute;
+            top: 20px; right: 20px;
+            z-index: 200;
+            background: rgba(0, 0, 0, 0.8);
+            color: #FFD700;
+            border: 1px solid #FFD700;
+            padding: 8px 15px;
+            border-radius: 5px;
+            outline: none;
+            cursor: pointer;
+            font-size: 16px;
+        }
+
+        .gacha-stage {
+            position: relative;
+            width: 100vw; height: 100vh;
+            max-width: 500px; max-height: 750px;
+            overflow: hidden;
+            box-shadow: 0 0 50px rgba(0, 0, 0, 1);
+            transition: background-color 1s;
+        }
+
+        .layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background-size: contain; background-repeat: no-repeat; background-position: center; pointer-events: none; }
+
+        #bg-layer { background-image: url('BG.png'); z-index: 1; transition: filter 1s; }
+        #top-layer { background-image: url('top.png'); z-index: 3; transition: opacity 0.5s; }
+
+        #card-layer {
+            background-image: url('card.png');
+            z-index: 2; width: 55%; height: 55%;
+            top: -30%; left: 22.5%;
+            pointer-events: auto; cursor: grab;
+            transition: filter 0.2s;
+        }
+
+        /* --- 等級樣式 --- */
+        .s-rank { z-index: 10 !important; width: 100% !important; height: 100% !important; left: 0 !important; top: 0 !important; filter: brightness(1.5) drop-shadow(0 0 30px gold) !important; }
+        .a-rank { z-index: 10 !important; width: 100% !important; height: 100% !important; left: 0 !important; top: 0 !important; filter: brightness(1.5) drop-shadow(0 0 25px #ff00ff) hue-rotate(120deg) !important; }
+        .b-rank { z-index: 10 !important; width: 100% !important; height: 100% !important; left: 0 !important; top: 0 !important; filter: brightness(1.3) drop-shadow(0 0 20px #00ffff) hue-rotate(50deg) !important; }
+
+        /* 震動特效 */
+        .shake-s { animation: strongShake 0.1s infinite; }
+        .shake-a { animation: fastShake 0.08s infinite; }
+        .shake-b { animation: mildShake 0.15s infinite; }
+
+        @keyframes strongShake { 0% { transform: translate(3px, 3px); } 50% { transform: translate(-3px, -3px); } 100% { transform: translate(1px, -1px); } }
+        @keyframes fastShake { 0% { transform: translate(1.5px, 0px); } 50% { transform: translate(-1.5px, 1px); } 100% { transform: translate(0px, -1px); } }
+        @keyframes mildShake { 0% { transform: translate(1px, 1px); } 50% { transform: translate(-1px, -1px); } 100% { transform: translate(0px, 0px); } }
+
+        #flash { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: white; z-index: 100; opacity: 0; pointer-events: none; }
+
+        /* 學生姓名顯示樣式 - 高對比清晰版 */
+        .student-result {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%) scale(0.5);
+            z-index: 150;
+            font-size: 5.5rem;
+            font-weight: 900;
+            opacity: 0;
+            white-space: nowrap;
+            letter-spacing: 5px;
+            /* 關鍵：字體永遠保持白色，確保在任何深色背景下都清晰 */
+            color: #ffffff !important; 
+            transition: all 0.8s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        .student-result.show {
+            opacity: 1;
+            transform: translate(-50%, -50%) scale(1);
+            /* 強化效果：1.黑色描邊 2.等級色強發光 3.等級色擴散暈影 */
+            text-shadow: 
+                2px 2px 5px #000, 
+                -2px -2px 5px #000,
+                0 0 15px currentColor, 
+                0 0 30px currentColor,
+                0 0 50px currentColor; 
+        }
+    </style>
+</head>
+<body>
+
+<select id="class-selector">
+    <option value="電一甲">電一甲</option>
+    <option value="電二甲">電二甲</option>
+    <option value="進電一甲">進電一甲</option>
+    <option value="進電二甲">進電二甲</option>
+</select>
+
+<div class="gacha-stage" id="stage">
+    <div class="layer" id="bg-layer"></div>
+    <div class="layer" id="card-layer"></div>
+    <div class="layer" id="top-layer"></div>
+</div>
+
+<div id="flash"></div>
+
+<script>
+    // --- 內嵌名單數據 ---
+    const studentData = {
+        "電一甲": ["方文奕","王域魁","伍益叡","江東其","林家豪","楊翰顯","潘廷育","鄭喬澤","阮聖慧"],
+        "電二甲": ["朱東林","余東鴻","李翊豪","林羿進","張庭祐","鄭琮諺","陳芯鈴","戴芝菱","蘇紋欣"],
+        "進電一甲": ["魏陳歆誼","楊淑華","林宇傑","顏羣錦","徐丞均","陳曉玟","張寶樹","鄒月琴","謝月娟","蘇育頡","錢盈菖","錢美靜","羅宥期"],
+        "進電二甲": ["顏子堯","曾绣莉","劉彥誠","劉明季","蔡元展","林莛瑾","童鈴寶","蘇柏丞","紀廷晙","李翰毅","蘇淑娟","賴秀琴"]
+    };
+
+    const card = document.getElementById('card-layer');
+    const stage = document.getElementById('stage');
+    const flash = document.getElementById('flash');
+    const bg = document.getElementById('bg-layer');
+    const topLayer = document.getElementById('top-layer');
+
+    let isDragging = false;
+    let startY = 0;
+    const initialTop = -30;
+    let currentY = initialTop;
+    const threshold = 15;
+
+    function startDrag(e) {
+        if(card.className.includes('-rank')) return;
+        isDragging = true;
+        startY = (e.touches ? e.touches[0].clientY : e.clientY);
+        card.style.transition = 'none';
+    }
+
+    function moveDrag(e) {
+        if (!isDragging) return;
+        const clientY = (e.touches ? e.touches[0].clientY : e.clientY);
+        const deltaY = clientY - startY;
+        let movePercent = (deltaY / window.innerHeight) * 100 + initialTop;
+        if (movePercent < initialTop) movePercent = initialTop;
+        if (movePercent > 30) movePercent = 30;
+        currentY = movePercent;
+        card.style.top = currentY + '%';
+    }
+
+    function endDrag() {
+        if (!isDragging) return;
+        isDragging = false;
+        if (currentY >= threshold) {
+            const roll = Math.random() * 100; 
+            if (roll <= 10) triggerRank('S');
+            else if (roll <= 40) triggerRank('A');
+            else triggerRank('B');
+        } else {
+            card.style.transition = 'top 0.4s ease-out';
+            card.style.top = initialTop + '%';
+        }
+    }
+
+    function triggerRank(rank) {
+        flash.style.transition = 'none';
+        flash.style.opacity = '1';
+        
+        setTimeout(() => {
+            flash.style.transition = 'opacity 0.6s ease-out';
+            flash.style.opacity = '0';
+            stage.style.backgroundColor = "transparent";
+
+            if (rank === 'S') {
+                card.classList.add('s-rank');
+                stage.classList.add('shake-s');
+            } else if (rank === 'A') {
+                card.classList.add('a-rank');
+                stage.classList.add('shake-a');
+                stage.style.backgroundColor = "#2b0044";
+            } else {
+                card.classList.add('b-rank');
+                stage.classList.add('shake-b');
+                stage.style.backgroundColor = "#001a33";
+            }
+
+            // 震動 3 秒後停止並顯示名字
+            setTimeout(() => {
+                stage.classList.remove('shake-s', 'shake-a', 'shake-b');
+                bg.style.filter = "brightness(0.05)";
+
+                // 獲取目前班級名單
+                const selectedClass = document.getElementById('class-selector').value;
+                const currentList = studentData[selectedClass];
+                const randomName = currentList[Math.floor(Math.random() * currentList.length)];
+
+                // 移除舊的名字（如果有的話，避免重複點擊產生的問題）
+                const oldResult = document.querySelector('.student-result');
+                if(oldResult) oldResult.remove();
+
+                // 建立新的姓名元素
+                const nameDiv = document.createElement('div');
+                nameDiv.className = 'student-result';
+                nameDiv.innerText = randomName;
+                
+                const colors = { 'S': '#FFD700', 'A': '#ff00ff', 'B': '#00ffff' };
+                nameDiv.style.color = colors[rank];
+                
+                stage.appendChild(nameDiv);
+                setTimeout(() => nameDiv.classList.add('show'), 50);
+
+            }, 3000);
+        }, 100);
+    }
+
+    card.addEventListener('mousedown', startDrag);
+    window.addEventListener('mousemove', moveDrag);
+    window.addEventListener('mouseup', endDrag);
+    card.addEventListener('touchstart', startDrag, {passive: false});
+    window.addEventListener('touchmove', moveDrag, {passive: false});
+    window.addEventListener('touchend', endDrag);
+</script>
+
+</body>
+</html>
